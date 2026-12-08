@@ -3,6 +3,40 @@
 An educational oracle dashboard with real queue processing and on-chain receipts.
 ETH/USD and BTC/USD prices are **simulated fixed values**, not market data.
 
+## For recruiters
+
+**Off-Chain Price Oracle**: a full-stack oracle that takes price requests from a web dashboard, processes them in a Go job queue and writes the result to a smart contract on Ethereum Sepolia.
+
+**Problem it solves:** Smart contracts can't read data from outside the blockchain. An oracle brings that data on-chain, and it has to survive crashes, retries and duplicate requests without double-spending gas or sending the same transaction twice.
+
+**My role:** I designed and built the whole thing on my own as the capstone of a 26-week Web3 developer course.
+
+**Tech stack**
+- **Smart contract:** Solidity, Foundry (55 tests), deployed on Sepolia
+- **Back end:** Go, go-ethereum, Redis Streams (job queue and price cache), hosted on Railway
+- **Front end:** Next.js, React, TypeScript, Zod, hosted on Vercel
+- **Tooling:** Docker Compose, Anvil, GitHub Actions CI
+
+**Architecture**
+
+```text
+Next.js dashboard ──▶ Go API (authenticated) ──▶ Redis Streams queue ──▶ Go worker
+                                                                            │
+                                         cached price? ◀─── Redis cache ◀───┤
+                                                                            ▼
+                                                     OracleConsumer contract (Sepolia)
+```
+
+**Engineering highlights**
+- **Crash-safe:** each transaction is signed and saved before it's broadcast, so an interrupted job resumes with the same hash and never sends twice.
+- **Saves gas:** if a fresh price for the pair is already cached, no new transaction is sent.
+- **Clear job status:** every job records `queued → processing → cached / submitted → confirmed / failed`, and the dashboard shows only real events, never made-up progress.
+- **Honest scope:** prices are simulated fixed values, so the project focuses on the oracle pipeline, not on market data. The next step is to pull prices from several sources and take the median.
+
+**Links:** [Contract and its transactions on Sepolia Etherscan](https://sepolia.etherscan.io/address/0x5178A4Ed5A008feE6153c85815445C1d7d76c4d7) · [Dashboard](https://oracle-lab-demo.vercel.app) (the hosted back end is paused now that the free hosting trial has ended; run it locally with the steps below)
+
+---
+
 ## Request flow
 
 Next.js dashboard → authenticated Go API → Redis Streams → single Go worker →
