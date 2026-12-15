@@ -28,6 +28,8 @@ export async function backend<T>(path: string, schema: ZodType<T>, pair?: string
       redirect: "error",
     });
     if (!response.ok) {
+      // Only job lookups can legitimately 404; anywhere else BACKEND_URL no longer serves this API (e.g. a removed deployment).
+      if (response.status === 404 && !path.startsWith("/api/jobs/")) return json({ error: "Cannot reach the backend. Live data is unavailable." }, 502);
       const messages: Record<number, string> = {
         400: "The backend rejected this request.",
         401: "Backend authorization is not configured correctly. Contact the demo operator.",

@@ -1,5 +1,5 @@
 {
-  "name": "oracle-demo-dashboard",
+  "name": "oracle-lab-dashboard",
   "version": "1.0.0",
   "private": true,
   "scripts": {
@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "next": "16.4.2",
+    "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "0.0.1",

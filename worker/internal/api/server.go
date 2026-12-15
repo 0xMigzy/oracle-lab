@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/0xmigzy/capstone-worker/internal/cache"
-	"github.com/0xmigzy/capstone-worker/internal/chain"
-	"github.com/0xmigzy/capstone-worker/internal/middleware"
-	"github.com/0xmigzy/capstone-worker/internal/queue"
+	"github.com/0xmigzy/oracle-lab-worker/internal/cache"
+	"github.com/0xmigzy/oracle-lab-worker/internal/chain"
+	"github.com/0xmigzy/oracle-lab-worker/internal/middleware"
+	"github.com/0xmigzy/oracle-lab-worker/internal/queue"
 )
 
 const maxBodyBytes = 1 << 10

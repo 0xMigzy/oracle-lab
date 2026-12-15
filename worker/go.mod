@@ -1,4 +1,4 @@
-module github.com/0xmigzy/capstone-worker
+module github.com/0xmigzy/oracle-lab-worker
 
 go 1.27.0
 

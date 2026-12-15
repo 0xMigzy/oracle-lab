@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/0xmigzy/capstone-worker/internal/cache"
+	"github.com/0xmigzy/oracle-lab-worker/internal/cache"
 	"github.com/redis/go-redis/v9"
 )
 

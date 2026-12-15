@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { acceptedSchema, formatPrice, jobSchema, jobsSchema, priceSchema, sessionSchema, systemSchema, type Job, type Pair, type Price, type Session, type System } from "@/lib/contracts";
+import { acceptedSchema, chainHistorySchema, formatPrice, jobSchema, jobsSchema, priceSchema, sessionSchema, systemSchema, type ChainHistory, type Job, type Pair, type Price, type Session, type System } from "@/lib/contracts";
 import type { ZodType } from "zod";
 
 type Resource<T> = { data: T | null; error: string | null; loading: boolean; updatedAt: number | null };
@@ -46,6 +46,16 @@ function localTime(value: number | string): string {
   return new Date(value).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
+function localDate(value: number): string {
+  return new Date(value).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
+}
+
+// lastPrices only changes in submitPrice, which emits PriceSubmitted, so the newest receipt per pair is the contract's current price.
+function receiptPrice(history: Resource<ChainHistory>, pair: Pair): Resource<Price> | null {
+  const latest = history.data?.receipts.find((receipt) => receipt.pair === pair);
+  return latest ? { data: { pair, price: latest.price, timestamp: latest.timestamp, priceDecimals: 8 }, error: null, loading: false, updatedAt: history.updatedAt } : null;
+}
+
 function Icon({ name, size = 18 }: { name: "arrow" | "lock" | "refresh" | "external" | "bolt"; size?: number }) {
   const paths: Record<typeof name, React.ReactNode> = {
     arrow: <><path d="M4 12h16m-6-6 6 6-6 6" /></>,
@@ -79,6 +89,8 @@ export default function Dashboard() {
   const [eth, setEth] = useState<Resource<Price>>(empty);
   const [btc, setBtc] = useState<Resource<Price>>(empty);
   const [access, setAccess] = useState<Resource<Session>>(empty);
+  const [history, setHistory] = useState<Resource<ChainHistory>>(empty);
+  const [offline, setOffline] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [lastChecked, setLastChecked] = useState<number | null>(null);
@@ -114,21 +126,27 @@ export default function Dashboard() {
       running = true;
       setRefreshing(true);
       const revision = authRevision.current;
-      async function update<T>(path: string, schema: ZodType<T>, setter: React.Dispatch<React.SetStateAction<Resource<T>>>, isSession = false) {
+      async function update<T>(path: string, schema: ZodType<T>, setter: React.Dispatch<React.SetStateAction<Resource<T>>>, isSession = false): Promise<unknown> {
         try {
           const data = await request(path, schema, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]) });
           if (!controller.signal.aborted && (!isSession || revision === authRevision.current)) setter({ data, error: null, loading: false, updatedAt: Date.now() });
+          return null;
         } catch (error) {
           if (!controller.signal.aborted && (!isSession || revision === authRevision.current)) setter((previous) => ({ ...previous, error: error instanceof Error ? error.message : "Unable to load live data.", loading: false }));
+          return error;
         }
       }
-      await Promise.all([
+      const [systemFailure] = await Promise.all([
         update("/api/backend/system", systemSchema, setSystem),
         update("/api/backend/jobs", jobsSchema.transform((value) => value.jobs), setJobs),
         update("/api/backend/prices?pair=ETH%2FUSD", priceSchema, setEth),
         update("/api/backend/prices?pair=BTC%2FUSD", priceSchema, setBtc),
         update("/api/session", sessionSchema, setAccess, true),
       ]);
+      // The proxy answers 502/503/504 when the Go API is down, removed, or not configured.
+      const workerOffline = systemFailure instanceof ApiError && [502, 503, 504].includes(systemFailure.status);
+      if (workerOffline) await update("/api/chain/receipts", chainHistorySchema, setHistory);
+      if (!controller.signal.aborted) setOffline(workerOffline);
       running = false;
       if (!controller.signal.aborted) {
         setRefreshing(false);
@@ -168,11 +186,14 @@ export default function Dashboard() {
     ? (detail.data?.id === selectedId ? detail.data : jobs.data?.find((job) => job.id === selectedId))
     : jobs.data?.[0];
   const pending = jobs.data?.filter((job) => ["queued", "processing", "submitted"].includes(job.status)).length ?? 0;
-  const contractAddress = system.data?.contractAddress;
+  const chain = offline ? history.data : null;
+  const contractAddress = system.data?.contractAddress ?? chain?.contractAddress;
   const systemLive = Boolean(system.data && !system.error);
-  const chainId = system.data?.chainId;
+  const chainId = system.data?.chainId ?? chain?.chainId;
   const networkName = chainId === 31337 ? "Local Anvil" : chainId === 11155111 ? "Sepolia testnet" : "Network unverified";
-  const explorer = chainId === 11155111 ? system.data!.explorerBaseUrl : "";
+  const explorer = chainId === 11155111 ? system.data?.explorerBaseUrl ?? chain?.explorerBaseUrl ?? "" : "";
+  const ethPrice = (offline && receiptPrice(history, "ETH/USD")) || eth;
+  const btcPrice = (offline && receiptPrice(history, "BTC/USD")) || btc;
 
   async function unlock(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -260,14 +281,20 @@ export default function Dashboard() {
         ].map((stage, index) => <div className="pipeline-stage" key={stage.name}><div className="stage-top"><span className="stage-number">{stage.number}</span><span className={`health-dot health-${stage.health}`} title={stage.health === "unobserved" ? "Worker has no independent health probe; observe job events." : `${stage.name}: ${stage.health}`} aria-label={`${stage.name}: ${stage.health}`} /></div><h3>{stage.name}</h3><span className="stage-tech">{stage.tech}</span><p>{stage.text}</p>{index < 4 && <span className="stage-arrow"><Icon name="arrow" size={17} /></span>}</div>)}
       </div><div className="pipeline-footer"><span><span className="health-dot health-healthy" /> Reachable</span><span><span className="health-dot health-unavailable" /> Unavailable</span><span><span className="health-dot health-unknown" /> Unknown / unprobed</span><p>On a cache hit, the worker returns the cached value and skips the chain write.</p></div>{system.error && <p className="inline-error" role="status">{system.error} Service indicators are unknown until the next successful check.</p>}</section>
 
-      <div className="content-grid"><div className="main-column"><section aria-labelledby="prices-heading"><div className="section-header compact"><div><p className="eyebrow">DIRECT FROM THE CONTRACT</p><h2 id="prices-heading">On-chain prices</h2></div><span className="tag">PUBLIC READ</span></div><div className="price-grid"><PriceCard pair="ETH/USD" resource={eth} /><PriceCard pair="BTC/USD" resource={btc} /></div></section>
-      <section className="panel jobs-panel" aria-labelledby="jobs-heading"><div className="section-header"><div><p className="eyebrow">THE EVENT STREAM</p><h2 id="jobs-heading">Recent requests <span className="count-badge">{jobs.data?.length ?? "—"}</span></h2></div><span className="muted small">{pending > 0 ? `${pending} in flight` : "Latest 30 jobs"}</span></div>{jobs.error && <p className="inline-error padded" role="status">{jobs.data ? "Last successful history shown. " : ""}{jobs.error}</p>}
+      <div className="content-grid"><div className="main-column"><section aria-labelledby="prices-heading"><div className="section-header compact"><div><p className="eyebrow">DIRECT FROM THE CONTRACT</p><h2 id="prices-heading">On-chain prices</h2></div><span className="tag">PUBLIC READ</span></div><div className="price-grid"><PriceCard pair="ETH/USD" resource={ethPrice} /><PriceCard pair="BTC/USD" resource={btcPrice} /></div></section>
+      <section className="panel jobs-panel" aria-labelledby="jobs-heading">{offline ? <>
+        <div className="section-header"><div><p className="eyebrow">READ FROM THE CONTRACT</p><h2 id="jobs-heading">On-chain receipts <span className="count-badge">{history.data?.receipts.length ?? "—"}</span></h2></div><span className="muted small">Latest 30 receipts</span></div>
+        <p className="offline-note" role="status"><span className="health-dot health-unknown" />Worker offline, showing on-chain history</p>
+        {history.error && <p className="inline-error padded" role="status">{history.data ? "Last successful read shown. " : ""}{history.error}</p>}
+        {!history.data?.receipts.length ? <div className="empty-state"><span className="empty-symbol"><Icon name="bolt" size={24} /></span><h3>{history.error ? "History unavailable" : "No receipts on chain yet"}</h3><p>{history.error ? "Use refresh to try again." : "The contract has not recorded a price submission."}</p></div> : <div className="jobs-list" role="list" aria-label="On-chain price receipts">{history.data.receipts.map((receipt) => <a className="job-row" key={receipt.txHash} href={`${history.data!.explorerBaseUrl}/tx/${receipt.txHash}`} target="_blank" rel="noopener noreferrer"><span className="job-pair"><span>{receipt.pair}</span><code title={receipt.txHash}>{receipt.txHash.slice(0, 10)}</code></span><span className="receipt-price">{formatPrice(receipt.price)}</span><span className="job-time"><time dateTime={new Date(receipt.timestamp * 1000).toISOString()} title={new Date(receipt.timestamp * 1000).toLocaleString()}>{localDate(receipt.timestamp * 1000)}</time><span>Block {receipt.blockNumber.toLocaleString()} <Icon name="external" size={12} /></span></span></a>)}</div>}
+        <div className="panel-footnote">PriceSubmitted events read directly from the OracleConsumer contract on Sepolia.</div>
+      </> : <><div className="section-header"><div><p className="eyebrow">THE EVENT STREAM</p><h2 id="jobs-heading">Recent requests <span className="count-badge">{jobs.data?.length ?? "—"}</span></h2></div><span className="muted small">{pending > 0 ? `${pending} in flight` : "Latest 30 jobs"}</span></div>{jobs.error && <p className="inline-error padded" role="status">{jobs.data ? "Last successful history shown. " : ""}{jobs.error}</p>}
         {jobs.loading && !jobs.data ? <div className="empty-state"><span className="loader" /><h3>Reading the job history</h3><p>Waiting for the real backend response.</p></div> : !jobs.data?.length ? <div className="empty-state"><span className="empty-symbol"><Icon name="bolt" size={24} /></span><h3>{jobs.error ? "History unavailable" : "The next request starts here"}</h3><p>{jobs.error ? "Use refresh to try the backend again." : "No retained jobs yet. Unlock the demo and submit a price request to follow its journey."}</p></div> : <div className="jobs-list" role="list" aria-label="Recent oracle requests">{jobs.data.map((job) => <button className={`job-row ${activeJob?.id === job.id ? "selected" : ""}`} key={job.id} onClick={() => setSelectedId(job.id)} aria-pressed={activeJob?.id === job.id}><span className="job-pair"><span>{job.pair}</span><code title={job.id}>{job.id.slice(0, 8)}</code></span><Status value={job.status} /><span className="job-time"><time dateTime={job.createdAt} title={new Date(job.createdAt).toLocaleString()}>{localTime(job.createdAt)}</time><span>View events <Icon name="arrow" size={12} /></span></span></button>)}</div>}
         <div className="panel-footnote">History is retained for a limited time. Only recorded backend events are shown.</div>
-      </section></div>
+      </>}</section></div>
 
-      <aside className="side-column"><section className="panel request-panel" aria-labelledby="request-heading"><div className="request-heading"><span className="square-icon"><Icon name="bolt" size={20} /></span><span className={`tag ${unlocked ? "green" : ""}`}>{unlocked ? "UNLOCKED" : "PASSWORD GATED"}</span></div><p className="eyebrow">TRY THE PIPELINE</p><h2 id="request-heading">Request a price update</h2><p className="muted request-copy">Queue a simulated price for the worker to publish. No wallet or browser signing required.</p>
-        <form onSubmit={submit}><label htmlFor="pair">Trading pair</label><div className="select-wrap"><select id="pair" value={pair} onChange={(event) => setPair(event.target.value as Pair)} disabled={submitting}><option value="ETH/USD">ETH / USD — Ethereum</option><option value="BTC/USD">BTC / USD — Bitcoin</option></select></div><button type="submit" className="button primary full" disabled={!unlocked || submitting || authBusy}>{submitting ? <><span className="loader" />Submitting request…</> : unlocked ? <>Submit request <Icon name="arrow" size={17} /></> : <><Icon name="lock" size={16} />Unlock to submit</>}</button></form>
+      <aside className="side-column"><section className="panel request-panel" aria-labelledby="request-heading"><div className="request-heading"><span className="square-icon"><Icon name="bolt" size={20} /></span><span className={`tag ${offline ? "amber" : unlocked ? "green" : ""}`}>{offline ? "READ-ONLY" : unlocked ? "UNLOCKED" : "PASSWORD GATED"}</span></div><p className="eyebrow">TRY THE PIPELINE</p><h2 id="request-heading">Request a price update</h2><p className="muted request-copy">Queue a simulated price for the worker to publish. No wallet or browser signing required.</p>
+        <form onSubmit={submit}><label htmlFor="pair">Trading pair</label><div className="select-wrap"><select id="pair" value={pair} onChange={(event) => setPair(event.target.value as Pair)} disabled={submitting}><option value="ETH/USD">ETH / USD — Ethereum</option><option value="BTC/USD">BTC / USD — Bitcoin</option></select></div><button type="submit" className="button primary full" disabled={!unlocked || submitting || authBusy || offline}>{submitting ? <><span className="loader" />Submitting request…</> : offline ? <><Icon name="lock" size={16} />Worker offline</> : unlocked ? <>Submit request <Icon name="arrow" size={17} /></> : <><Icon name="lock" size={16} />Unlock to submit</>}</button></form>
         {submitError && <p className="inline-error" role="alert">{submitError}</p>}
         <div className="access-area">{access.loading && !access.data ? <p className="muted small">Checking browser session…</p> : unlocked ? <div className="session-active"><div><span className="session-label"><span className="health-dot health-healthy" />Demo session active</span><p>Expires at {localTime(access.data!.expiresAt!)}. Public reads stay open.</p></div><button className="button subtle" onClick={lock} disabled={authBusy || submitting}>{authBusy ? "Locking…" : "Lock"}</button></div> : <form onSubmit={unlock}><label htmlFor="demo-password">Shared demo password</label><p className="input-hint">{sessionExpired ? "Your session expired. Enter the password to unlock again." : "Ask the demo operator for access. Viewing is always public."}</p><div className="password-row"><input ref={passwordInput} id="demo-password" name="password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" placeholder="Enter demo password" required maxLength={1024} disabled={authBusy || cooldownSeconds > 0 || access.data?.available === false} aria-describedby={authError ? "auth-error" : undefined} /><button className="button secondary" disabled={authBusy || !password || cooldownSeconds > 0 || access.data?.available === false}>{authBusy ? "Unlocking…" : "Unlock"}</button></div>{cooldownSeconds > 0 && <p className="input-hint" role="status">Try again in {Math.ceil(cooldownSeconds / 60)} minute{cooldownSeconds > 60 ? "s" : ""}.</p>}{access.data?.available === false && <p className="inline-error">The operator has not configured demo access.</p>}</form>}{authError && <p id="auth-error" className="inline-error" role="alert">{authError}</p>}{access.error && <p className="inline-error" role="status">Session check failed: {access.error}</p>}</div>
         <p className="security-note"><Icon name="lock" size={12} />The signer and API token stay on the server.</p>
@@ -276,7 +303,7 @@ export default function Dashboard() {
 
       {notice && <div className="notice" role="status"><span className="health-dot health-healthy" /><p>{notice}</p><button aria-label="Dismiss notification" onClick={() => setNotice(null)}>×</button></div>}
       <section className="panel timeline-panel" aria-labelledby="timeline-heading"><div className="section-header"><div><p className="eyebrow">FOLLOW THE EXECUTION</p><h2 id="timeline-heading">Request timeline</h2></div>{activeJob && <Status value={activeJob.status} />}</div>{selectedId && detail.error && <p className="inline-error padded" role="status">{detail.data ? "Last successful job detail shown. " : ""}{detail.error}</p>}
-        {!activeJob ? <div className="timeline-empty"><Icon name="arrow" size={22} /><div><h3>{selectedId && detail.loading ? "Loading this request…" : "Select a request to inspect its journey"}</h3><p>Real status transitions will appear here, with timestamps and transaction proof when available.</p>{selectedId && <code className="break-code">{selectedId}</code>}</div></div> : <div className="timeline-content"><div className="job-summary"><div className="summary-pair">{activeJob.pair}</div><code className="break-code">{activeJob.id}</code><p>{descriptions[activeJob.status]}</p>{activeJob.price !== undefined && <div className="summary-value"><span>Recorded price</span><strong>{formatPrice(activeJob.price)}</strong></div>}{activeJob.error && <p className="inline-error" role="alert">{activeJob.error}</p>}{activeJob.txHash && (explorer ? <a className="transaction-link" href={`${explorer}/tx/${activeJob.txHash}`} target="_blank" rel="noopener noreferrer"><span>View transaction<code>{activeJob.txHash.slice(0, 12)}…{activeJob.txHash.slice(-8)}</code></span><Icon name="external" size={16} /></a> : <code className="break-code">{activeJob.txHash}</code>)}{activeJob.blockNumber !== undefined && <p className="small muted">Included in block {activeJob.blockNumber.toLocaleString()}</p>}<p className="small muted">Created {new Date(activeJob.createdAt).toLocaleString()}</p></div><ol className="timeline">{activeJob.events.length === 0 ? <li className="no-events">No recorded transitions are available yet.</li> : activeJob.events.map((event, index) => <li key={`${event.status}-${event.at}-${index}`} className={index === activeJob.events.length - 1 ? "latest-event" : ""}><span className={`event-node event-${event.status}`} /><div><span className="event-title">{event.status}</span><time dateTime={event.at} title={new Date(event.at).toLocaleString()}>{localTime(event.at)}</time></div><p>{descriptions[event.status as Job["status"]] ?? "Status recorded by the backend."}</p></li>)}</ol></div>}
+        {!activeJob ? <div className="timeline-empty"><Icon name="arrow" size={22} /><div><h3>{selectedId && detail.loading ? "Loading this request…" : offline ? "Job timelines need the live worker" : "Select a request to inspect its journey"}</h3><p>Real status transitions will appear here, with timestamps and transaction proof when available.</p>{selectedId && <code className="break-code">{selectedId}</code>}</div></div> : <div className="timeline-content"><div className="job-summary"><div className="summary-pair">{activeJob.pair}</div><code className="break-code">{activeJob.id}</code><p>{descriptions[activeJob.status]}</p>{activeJob.price !== undefined && <div className="summary-value"><span>Recorded price</span><strong>{formatPrice(activeJob.price)}</strong></div>}{activeJob.error && <p className="inline-error" role="alert">{activeJob.error}</p>}{activeJob.txHash && (explorer ? <a className="transaction-link" href={`${explorer}/tx/${activeJob.txHash}`} target="_blank" rel="noopener noreferrer"><span>View transaction<code>{activeJob.txHash.slice(0, 12)}…{activeJob.txHash.slice(-8)}</code></span><Icon name="external" size={16} /></a> : <code className="break-code">{activeJob.txHash}</code>)}{activeJob.blockNumber !== undefined && <p className="small muted">Included in block {activeJob.blockNumber.toLocaleString()}</p>}<p className="small muted">Created {new Date(activeJob.createdAt).toLocaleString()}</p></div><ol className="timeline">{activeJob.events.length === 0 ? <li className="no-events">No recorded transitions are available yet.</li> : activeJob.events.map((event, index) => <li key={`${event.status}-${event.at}-${index}`} className={index === activeJob.events.length - 1 ? "latest-event" : ""}><span className={`event-node event-${event.status}`} /><div><span className="event-title">{event.status}</span><time dateTime={event.at} title={new Date(event.at).toLocaleString()}>{localTime(event.at)}</time></div><p>{descriptions[event.status as Job["status"]] ?? "Status recorded by the backend."}</p></li>)}</ol></div>}
       </section>
       <footer className="dashboard-footer"><span>ORACLE LAB <span className="footer-divider">/</span> BUILT TO MAKE THE PIPELINE VISIBLE</span><div><span className="poll-note">{refreshing ? "Checking live data…" : lastChecked ? `Last checked ${localTime(lastChecked)} · polls every 5s` : "Connecting…"}</span><button className={`refresh-button ${refreshing ? "refreshing" : ""}`} onClick={refresh} disabled={refreshing} aria-label="Refresh dashboard"><Icon name="refresh" size={15} /></button></div></footer>
     </main>

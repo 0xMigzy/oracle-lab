@@ -7,9 +7,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/0xmigzy/capstone-worker/internal/cache"
-	"github.com/0xmigzy/capstone-worker/internal/chain"
-	"github.com/0xmigzy/capstone-worker/internal/client"
+	"github.com/0xmigzy/oracle-lab-worker/internal/cache"
+	"github.com/0xmigzy/oracle-lab-worker/internal/chain"
+	"github.com/0xmigzy/oracle-lab-worker/internal/client"
 )
 
 func main() {
