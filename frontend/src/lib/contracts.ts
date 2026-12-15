@@ -40,6 +40,21 @@ export type Price = z.infer<typeof priceSchema>;
 export const sessionSchema = z.object({ authenticated: z.boolean(), expiresAt: z.number().nullable(), available: z.boolean() });
 export type Session = z.infer<typeof sessionSchema>;
 export const acceptedSchema = z.object({ id: z.string().min(1), pair: pairSchema, status: z.literal("queued") });
+export const receiptSchema = z.object({
+  pair: pairSchema,
+  price: z.string().regex(/^\d+$/),
+  timestamp: z.number().int().nonnegative(),
+  txHash: z.string().regex(/^0x[a-fA-F0-9]{64}$/),
+  blockNumber: z.number().int().nonnegative(),
+});
+export type Receipt = z.infer<typeof receiptSchema>;
+export const chainHistorySchema = z.object({
+  chainId: z.literal(11155111),
+  contractAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+  explorerBaseUrl: z.literal("https://sepolia.etherscan.io"),
+  receipts: z.array(receiptSchema),
+});
+export type ChainHistory = z.infer<typeof chainHistorySchema>;
 
 export function formatPrice(raw: string, decimals = 8): string {
   const padded = raw.padStart(decimals + 1, "0");

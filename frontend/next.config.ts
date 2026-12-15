@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const config: NextConfig = {
   poweredByHeader: false,
+  // Stop `next dev` from re-creating frontend/AGENTS.md when run by an AI agent.
+  agentRules: false,
   async headers() {
     return [{
       source: "/:path*",

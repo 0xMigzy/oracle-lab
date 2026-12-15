@@ -1,11 +1,13 @@
-# Off-Chain Price Oracle
+# Oracle Lab
+
+**Live:** [oracle-lab-demo.vercel.app](https://oracle-lab-demo.vercel.app)
 
 An educational oracle dashboard with real queue processing and on-chain receipts.
 ETH/USD and BTC/USD prices are **simulated fixed values**, not market data.
 
 ## For recruiters
 
-**Off-Chain Price Oracle**: a full-stack oracle that takes price requests from a web dashboard, processes them in a Go job queue and writes the result to a smart contract on Ethereum Sepolia.
+**Oracle Lab**: a full-stack oracle that takes price requests from a web dashboard, processes them in a Go job queue and writes the result to a smart contract on Ethereum Sepolia.
 
 **Problem it solves:** Smart contracts can't read data from outside the blockchain. An oracle brings that data on-chain, and it has to survive crashes, retries and duplicate requests without double-spending gas or sending the same transaction twice.
 
@@ -33,7 +35,7 @@ Next.js dashboard ──▶ Go API (authenticated) ──▶ Redis Streams queue
 - **Clear job status:** every job records `queued → processing → cached / submitted → confirmed / failed`, and the dashboard shows only real events, never made-up progress.
 - **Honest scope:** prices are simulated fixed values, so the project focuses on the oracle pipeline, not on market data. The next step is to pull prices from several sources and take the median.
 
-**Links:** [Contract and its transactions on Sepolia Etherscan](https://sepolia.etherscan.io/address/0x5178A4Ed5A008feE6153c85815445C1d7d76c4d7) · [Dashboard](https://oracle-lab-demo.vercel.app) (the hosted back end is paused now that the free hosting trial has ended; run it locally with the steps below)
+**Links:** [Contract and its transactions on Sepolia Etherscan](https://sepolia.etherscan.io/address/0x5178A4Ed5A008feE6153c85815445C1d7d76c4d7) · [Dashboard](https://oracle-lab-demo.vercel.app) (the hosted back end is paused now that the free hosting trial has ended, so the dashboard shows read-only on-chain history; run the full pipeline locally with the steps below)
 
 ---
 
@@ -53,6 +55,13 @@ and `failed` events. `cached` means no new transaction. `confirmed` means a
 successful mined receipt, **not Ethereum finality**. The dashboard never invents
 progress or substitutes mock data for unavailable services.
 
+When the Go API is unreachable, the dashboard switches to a read-only mode: it
+notes "Worker offline, showing on-chain history", lists the latest
+`PriceSubmitted` receipts read directly from the Sepolia contract over
+`SEPOLIA_RPC_URL`, and disables submissions. The RPC must serve `eth_getLogs`
+from `ORACLE_DEPLOY_BLOCK` to the latest block in one call; many free RPC tiers
+cap that range.
+
 ## Local development
 
 1. Configure root `.env` with the local deployer `PRIVATE_KEY` and
@@ -61,7 +70,7 @@ progress or substitutes mock data for unavailable services.
    exported. It starts Anvil/Redis, deploys the contract, writes root `.env`,
    and attaches to the worker.
 3. After source changes, run `docker compose up -d --build worker`.
-4. In `frontend`, copy `.env.example` to `.env.local` and configure the four
+4. In `frontend`, copy `.env.example` to `.env.local` and configure the
    server-only variables listed below, with `BACKEND_URL=http://127.0.0.1:8080`.
 5. Run `npm ci && npm run dev` in `frontend`, then open `http://localhost:3000`.
 
@@ -96,7 +105,7 @@ deployment ran out of gas on chain.
 
 | Service | Root/config | Required variables |
 | --- | --- | --- |
-| Vercel dashboard | `frontend` | `BACKEND_URL`, `BACKEND_API_TOKEN`, `DEMO_PASSWORD`, `SESSION_SECRET` (at least 32 characters) |
+| Vercel dashboard | `frontend` | `BACKEND_URL`, `BACKEND_API_TOKEN`, `DEMO_PASSWORD`, `SESSION_SECRET` (at least 32 characters); for the offline fallback, `SEPOLIA_RPC_URL`, `ORACLE_CONTRACT_ADDRESS`, `ORACLE_DEPLOY_BLOCK` (`11955305` for the current contract) |
 | Railway API/worker | `worker`, `worker/railway.toml` | `RPC_URL`, `CONTRACT_ADDRESS`, `PRIVATE_KEY`, `BACKEND_API_TOKEN`, `REDIS_URL`; platform `PORT` supported |
 | Railway Redis | `worker/deploy/redis` | `REDIS_PASSWORD`; optional `REDIS_MAXMEMORY` (default `64mb`) |
 
