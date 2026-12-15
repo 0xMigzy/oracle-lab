@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/0xmigzy/capstone-worker/internal/cache"
+	"github.com/0xmigzy/oracle-lab-worker/internal/cache"
 )
 
 func TestSubmissionRejectsUnauthorizedAndInvalidRequests(t *testing.T) {

@@ -8,9 +8,9 @@ import (
 	"math/big"
 	"time"
 
-	"github.com/0xmigzy/capstone-worker/internal/cache"
-	"github.com/0xmigzy/capstone-worker/internal/chain"
-	"github.com/0xmigzy/capstone-worker/internal/queue"
+	"github.com/0xmigzy/oracle-lab-worker/internal/cache"
+	"github.com/0xmigzy/oracle-lab-worker/internal/chain"
+	"github.com/0xmigzy/oracle-lab-worker/internal/queue"
 	"github.com/ethereum/go-ethereum"
 	"github.com/ethereum/go-ethereum/core/types"
 )

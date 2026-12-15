@@ -14,7 +14,7 @@ import (
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethereum/go-ethereum/ethclient"
 
-	"github.com/0xmigzy/capstone-worker/bindings/oracleconsumer"
+	"github.com/0xmigzy/oracle-lab-worker/bindings/oracleconsumer"
 )
 
 // Client wraps the Ethereum client and contract bindings.
