@@ -40,10 +40,12 @@ progress or substitutes mock data for unavailable services.
 
 When the Go API is unreachable, the dashboard switches to a read-only mode: it
 notes "Worker offline, showing on-chain history", lists the latest
-`PriceSubmitted` receipts read directly from the Sepolia contract over
-`SEPOLIA_RPC_URL`, and disables submissions. The RPC must serve `eth_getLogs`
-from `ORACLE_DEPLOY_BLOCK` to the latest block in one call; many free RPC tiers
-cap that range.
+`PriceSubmitted` receipts of the Sepolia contract, and disables submissions.
+The receipts come from the public Sepolia Blockscout API
+(`eth-sepolia.blockscout.com`, no API key), queried from `ORACLE_DEPLOY_BLOCK`
+to the latest block. Results are cached for 30 seconds; if Blockscout fails,
+the last good result is served. Blockscout returns at most 1,000 logs per query,
+far above this demo's volume.
 
 ## Local development
 
@@ -88,7 +90,7 @@ deployment ran out of gas on chain.
 
 | Service | Root/config | Required variables |
 | --- | --- | --- |
-| Vercel dashboard | `frontend` | `BACKEND_URL`, `BACKEND_API_TOKEN`, `DEMO_PASSWORD`, `SESSION_SECRET` (at least 32 characters); for the offline fallback, `SEPOLIA_RPC_URL`, `ORACLE_CONTRACT_ADDRESS`, `ORACLE_DEPLOY_BLOCK` (`11955305` for the current contract) |
+| Vercel dashboard | `frontend` | `BACKEND_URL`, `BACKEND_API_TOKEN`, `DEMO_PASSWORD`, `SESSION_SECRET` (at least 32 characters); for the offline fallback, `ORACLE_CONTRACT_ADDRESS`, `ORACLE_DEPLOY_BLOCK` (`11955305` for the current contract) |
 | Railway API/worker | `worker`, `worker/railway.toml` | `RPC_URL`, `CONTRACT_ADDRESS`, `PRIVATE_KEY`, `BACKEND_API_TOKEN`, `REDIS_URL`; platform `PORT` supported |
 | Railway Redis | `worker/deploy/redis` | `REDIS_PASSWORD`; optional `REDIS_MAXMEMORY` (default `64mb`) |
 
